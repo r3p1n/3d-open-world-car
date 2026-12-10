@@ -263,18 +263,20 @@ export class Vehicle {
     return new THREE.Quaternion(r.x, r.y, r.z, r.w);
   }
 
-  /** Швидкість у км/год */
-  public getSpeedKmh(): number {
-    const v = this.chassisBody.linvel();
-    const speedMs = Math.hypot(v.x, v.y, v.z);
-    return Math.round(speedMs * 3.6);
-  }
-
   /** Проєкція швидкості вздовж осі руху авто (м/с) */
   private getForwardSpeed(): number {
     const v = this.chassisBody.linvel();
     const velVec = new THREE.Vector3(v.x, v.y, v.z);
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.getQuaternion());
     return velVec.dot(forward);
+  }
+
+  public getSpeedMs(): number {
+    const v = this.chassisBody.linvel();
+    return Math.hypot(v.x, v.y, v.z);
+  }
+
+  public getSpeedKmh(): number {
+    return Math.round(this.getSpeedMs() * 3.6);
   }
 }

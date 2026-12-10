@@ -4,6 +4,8 @@ import { PhysicsWorld } from './PhysicsWorld';
 import { ChunkManager } from '../world/ChunkManager';
 import { Vehicle } from '../vehicle/Vehicle';
 import { FollowCamera } from '../vehicle/FollowCamera';
+import { EngineSound } from '../vehicle/EngineSound';
+import { CheckpointSystem } from '../gameplay/CheckpointSystem';
 import { Hud } from '../ui/Hud';
 
 export class Game {
@@ -17,6 +19,8 @@ export class Game {
   private chunkManager!: ChunkManager;
   private vehicle!: Vehicle;
   private followCamera!: FollowCamera;
+  private engineSound: EngineSound;
+  private checkpoints!: CheckpointSystem;
 
   private lastTime = 0;
   private accumulator = 0;
@@ -42,6 +46,7 @@ export class Game {
     this.input = new InputManager();
     this.physics = new PhysicsWorld();
     this.hud = new Hud();
+    this.engineSound = new EngineSound();
 
     window.addEventListener('resize', () => this.onResize());
   }
@@ -52,9 +57,11 @@ export class Game {
     this.chunkManager = new ChunkManager(this.scene, this.physics.world, 1);
     this.vehicle = new Vehicle(this.scene, this.physics.world);
     this.followCamera = new FollowCamera(this.camera);
+    this.checkpoints = new CheckpointSystem(this.scene);
 
-    // Початкове завантаження чанків навколо стартової позиції
-    this.chunkManager.update(this.vehicle.getPosition());
+    const startPos = this.vehicle.getPosition();
+    this.chunkManager.update(startPos);
+    this.checkpoints.spawnNear(startPos);
 
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.loop(t));
@@ -65,6 +72,14 @@ export class Game {
     this.lastTime = currentTime;
     this.accumulator += frameTime;
 
+    if (this.input.throttle > 0 || this.input.brake > 0 || this.input.steer !== 0) {
+      this.engineSound.unlock();
+    }
+
+    if (this.input.consumeMuteToggle()) {
+      this.engineSound.toggleMute();
+    }
+
     while (this.accumulator >= this.fixedTimeStep) {
       this.vehicle.update(this.fixedTimeStep, this.input);
       this.physics.step(this.fixedTimeStep);
@@ -73,8 +88,17 @@ export class Game {
 
     const carPos = this.vehicle.getPosition();
     this.chunkManager.update(carPos);
+    this.checkpoints.update(frameTime, carPos);
     this.followCamera.update(frameTime, this.vehicle);
-    this.hud.update(this.vehicle.getSpeedKmh());
+    this.engineSound.update(this.vehicle.getSpeedMs(), this.input.throttle);
+
+    this.hud.update({
+      speedKmh: this.vehicle.getSpeedKmh(),
+      score: this.checkpoints.getScore(),
+      distanceToCheckpoint: this.checkpoints.getDistanceToTarget(carPos),
+      elapsedSeconds: this.checkpoints.getElapsedSeconds(),
+      muted: this.engineSound.isMuted()
+    });
 
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame((t) => this.loop(t));
