@@ -29,5 +29,21 @@ export class TestArena {
     const groundColliderDesc = RAPIER.ColliderDesc.cuboid(250, 0.1, 250)
       .setTranslation(0, -0.1, 0);
     physicsWorld.createCollider(groundColliderDesc);
+
+    // Додайте в кінець конструктора TestArena:
+    const rampGeo = new THREE.BoxGeometry(8, 0.5, 14);
+    const rampMat = new THREE.MeshStandardMaterial({ color: 0xf4a261 });
+    const rampMesh = new THREE.Mesh(rampGeo, rampMat);
+    rampMesh.position.set(0, 1.4, 35);
+    rampMesh.rotation.x = -0.22; // нахил для заїзду
+    rampMesh.castShadow = true;
+    rampMesh.receiveShadow = true;
+    scene.add(rampMesh);
+
+    const rampQuat = new THREE.Quaternion().setFromEuler(rampMesh.rotation);
+    const rampCollider = RAPIER.ColliderDesc.cuboid(4, 0.25, 7)
+    .setTranslation(0, 1.4, 35)
+    .setRotation({ x: rampQuat.x, y: rampQuat.y, z: rampQuat.z, w: rampQuat.w });
+    physicsWorld.createCollider(rampCollider);
   }
 }

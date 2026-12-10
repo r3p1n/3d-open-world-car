@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
-import { TestArena } from '../world/TestArena';
+import { ChunkManager } from '../world/ChunkManager';
+import { Vehicle } from '../vehicle/Vehicle';
+import { FollowCamera } from '../vehicle/FollowCamera';
+import { Hud } from '../ui/Hud';
 
 export class Game {
   private renderer: THREE.WebGLRenderer;
@@ -9,6 +12,11 @@ export class Game {
   private camera: THREE.PerspectiveCamera;
   private input: InputManager;
   private physics: PhysicsWorld;
+  private hud: Hud;
+
+  private chunkManager!: ChunkManager;
+  private vehicle!: Vehicle;
+  private followCamera!: FollowCamera;
 
   private lastTime = 0;
   private accumulator = 0;
@@ -22,26 +30,31 @@ export class Game {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x87ceeb);
-    this.scene.fog = new THREE.Fog(0x87ceeb, 80, 260);
+    this.scene.fog = new THREE.Fog(0x87ceeb, 70, 210);
 
     this.camera = new THREE.PerspectiveCamera(
       60,
       window.innerWidth / window.innerHeight,
       0.1,
-      500
+      400
     );
-    this.camera.position.set(0, 5, 12);
-    this.camera.lookAt(0, 0, 0);
 
     this.input = new InputManager();
     this.physics = new PhysicsWorld();
+    this.hud = new Hud();
 
     window.addEventListener('resize', () => this.onResize());
   }
 
   public async start(): Promise<void> {
     await this.physics.init();
-    new TestArena(this.scene, this.physics.world);
+
+    this.chunkManager = new ChunkManager(this.scene, this.physics.world, 1);
+    this.vehicle = new Vehicle(this.scene, this.physics.world);
+    this.followCamera = new FollowCamera(this.camera);
+
+    // Початкове завантаження чанків навколо стартової позиції
+    this.chunkManager.update(this.vehicle.getPosition());
 
     this.lastTime = performance.now();
     requestAnimationFrame((t) => this.loop(t));
@@ -52,11 +65,16 @@ export class Game {
     this.lastTime = currentTime;
     this.accumulator += frameTime;
 
-    // Фіксований крок фізики незалежно від герцовки монітора
     while (this.accumulator >= this.fixedTimeStep) {
+      this.vehicle.update(this.fixedTimeStep, this.input);
       this.physics.step(this.fixedTimeStep);
       this.accumulator -= this.fixedTimeStep;
     }
+
+    const carPos = this.vehicle.getPosition();
+    this.chunkManager.update(carPos);
+    this.followCamera.update(frameTime, this.vehicle);
+    this.hud.update(this.vehicle.getSpeedKmh());
 
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame((t) => this.loop(t));
