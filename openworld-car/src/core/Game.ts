@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { InputManager } from './InputManager';
 import { PhysicsWorld } from './PhysicsWorld';
+import { SaveManager } from './SaveManager';
 import { ChunkManager } from '../world/ChunkManager';
 import { Vehicle } from '../vehicle/Vehicle';
 import { FollowCamera } from '../vehicle/FollowCamera';
@@ -14,6 +15,7 @@ export class Game {
   private camera: THREE.PerspectiveCamera;
   private input: InputManager;
   private physics: PhysicsWorld;
+  private saveManager: SaveManager;
   private hud: Hud;
 
   private chunkManager!: ChunkManager;
@@ -22,6 +24,7 @@ export class Game {
   private engineSound: EngineSound;
   private checkpoints!: CheckpointSystem;
 
+  private paused = false;
   private lastTime = 0;
   private accumulator = 0;
   private readonly fixedTimeStep = 1 / 60;
@@ -45,8 +48,13 @@ export class Game {
 
     this.input = new InputManager();
     this.physics = new PhysicsWorld();
+    this.saveManager = new SaveManager();
     this.hud = new Hud();
     this.engineSound = new EngineSound();
+
+    if (this.saveManager.isMuted()) {
+      this.engineSound.toggleMute();
+    }
 
     window.addEventListener('resize', () => this.onResize());
   }
@@ -70,34 +78,49 @@ export class Game {
   private loop(currentTime: number): void {
     const frameTime = Math.min((currentTime - this.lastTime) / 1000, 0.1);
     this.lastTime = currentTime;
-    this.accumulator += frameTime;
 
-    if (this.input.throttle > 0 || this.input.brake > 0 || this.input.steer !== 0) {
-      this.engineSound.unlock();
+    if (this.input.consumePauseToggle()) {
+      this.paused = !this.paused;
     }
 
     if (this.input.consumeMuteToggle()) {
-      this.engineSound.toggleMute();
-    }
-
-    while (this.accumulator >= this.fixedTimeStep) {
-      this.vehicle.update(this.fixedTimeStep, this.input);
-      this.physics.step(this.fixedTimeStep);
-      this.accumulator -= this.fixedTimeStep;
+      const nowMuted = this.engineSound.toggleMute();
+      this.saveManager.setMuted(nowMuted);
     }
 
     const carPos = this.vehicle.getPosition();
-    this.chunkManager.update(carPos);
-    this.checkpoints.update(frameTime, carPos);
+
+    if (!this.paused) {
+      this.accumulator += frameTime;
+
+      if (this.input.throttle > 0 || this.input.brake > 0 || this.input.steer !== 0) {
+        this.engineSound.unlock();
+      }
+
+      while (this.accumulator >= this.fixedTimeStep) {
+        this.vehicle.update(this.fixedTimeStep, this.input);
+        this.physics.step(this.fixedTimeStep);
+        this.accumulator -= this.fixedTimeStep;
+      }
+
+      this.chunkManager.update(carPos);
+      this.checkpoints.update(frameTime, carPos);
+      this.saveManager.updateBestScore(this.checkpoints.getScore());
+      this.engineSound.update(this.vehicle.getSpeedMs(), this.input.throttle);
+    } else {
+      this.engineSound.update(0, 0);
+    }
+
     this.followCamera.update(frameTime, this.vehicle);
-    this.engineSound.update(this.vehicle.getSpeedMs(), this.input.throttle);
 
     this.hud.update({
       speedKmh: this.vehicle.getSpeedKmh(),
       score: this.checkpoints.getScore(),
+      bestScore: this.saveManager.getBestScore(),
       distanceToCheckpoint: this.checkpoints.getDistanceToTarget(carPos),
       elapsedSeconds: this.checkpoints.getElapsedSeconds(),
-      muted: this.engineSound.isMuted()
+      muted: this.engineSound.isMuted(),
+      paused: this.paused
     });
 
     this.renderer.render(this.scene, this.camera);
